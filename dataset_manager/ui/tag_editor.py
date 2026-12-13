@@ -8,10 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
+from ..core.sources import BOARD_KEYS, BOARD_LABELS, MATURE_KEYS
 from ..core import capabilities, joycaption, models, tagedit, taggers, textllm
 from ..core.captions import split_tags
 from ..core.imaging import make_thumbnail
 from .image_menu import attach_image_menu
+from .tag_suggest import Suggester
 from .widgets import NoteRow, TaskPanel, _once, alert, desktop_trash, hint, icon_button, run_background
 
 THUMB = 148
@@ -205,8 +207,16 @@ class TagEditor(Gtk.Box):
         self.cap_row = row = Gtk.Box(spacing=6)
         row.append(self.cap_name)
         self.cap_name.set_hexpand(True)
-        for b in (self.trash_btn, self.revert_btn, self.save_btn):
+        self.suggest_boxes = [(k, BOARD_LABELS[k]) for k in BOARD_KEYS if k != "ygoprodeck"
+                              and (k not in MATURE_KEYS or self.state.settings.mature_content)]
+        cur = self.state.settings.suggest_board
+        self.suggest_dd = Gtk.DropDown.new_from_strings(["No suggestions"] + [l for _k, l in self.suggest_boxes])
+        self.suggest_dd.set_selected(1 + [k for k, _l in self.suggest_boxes].index(cur) if cur in dict(self.suggest_boxes) else 0)
+        self.suggest_dd.set_tooltip_text("Suggest the next tag while typing, using this imageboard's own tag search")
+        self.suggest_dd.connect("notify::selected", lambda *_a: self._save_suggest())
+        for b in (self.suggest_dd, self.trash_btn, self.revert_btn, self.save_btn):
             row.append(b)
+        self.cap_suggest = Suggester(self.cap_view, self.state.settings, self._suggest_board)
         self.nav = nav = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         self.prev_btn = icon_button("go-previous-symbolic", "Previous image", lambda: self._step(-1), flat=False)
         self.next_btn = icon_button("go-next-symbolic", "Next image", lambda: self._step(1), flat=False)
@@ -252,6 +262,7 @@ class TagEditor(Gtk.Box):
             return r
 
         self.add_row = entry("Tags to add (comma-separated)", "add")
+        self.add_suggest = Suggester(self.add_row, self.state.settings, self._suggest_board)
         self.add_pos = _combo("Put them at", ["The end of each caption", "The start of each caption"])
         self.add_pos.connect("notify::selected", lambda *_a: self._batch_preview())
         tab("add", "Add", [self.add_row, self.add_pos], [("add", "Add")],
@@ -298,6 +309,14 @@ class TagEditor(Gtk.Box):
             box.append(w)
         self.batch.add(box)
         return self.batch
+
+    def _suggest_board(self) -> str:
+        i = self.suggest_dd.get_selected()
+        return self.suggest_boxes[i - 1][0] if i else ""
+
+    def _save_suggest(self) -> None:
+        self.state.settings.suggest_board = self._suggest_board()
+        self.state.save()
 
     def _tags_group(self) -> Gtk.Widget:
         g = Adw.PreferencesGroup(title="Tags", description="Click a tag to filter by it.")

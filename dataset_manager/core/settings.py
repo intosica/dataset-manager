@@ -43,7 +43,6 @@ class Settings:
     tag_editor_dir: str = ""          # last folder opened in the Tag Editor
     tag_editor_follow_library: bool = False   # Tag Editor opens whatever the Library page has selected
     upscale_preserve_originals: bool = False  # Library → Upscale keeps copies in original_images/
-    suggest_board: str = "gelbooru"   # imageboard that completes tags as you type in the Tag Editor ("" = off)
     tagger: str = "hydra"             # hydra | wd | florence:<folder>
     florence_task: str = "more"      # dense | detailed | more | ocr
     joy_caption_type: str = "Descriptive"

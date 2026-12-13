@@ -13,7 +13,7 @@
   <url type="homepage">https://github.com/intosica/dataset-manager</url>
   <releases>
     <release version="1.1.0" date="2026-12-13">
-      <description><p>Tag Editor: imageboard tag suggestions while typing.</p></description>
+      <description><p>Collect: imageboard tag suggestions for positive and negative search tags.</p></description>
     </release>
   </releases>
 </component>

@@ -13,6 +13,7 @@ from ..core.sources import BOARD_KEYS, boards, visible_sources
 from ..core.sources.filters import NO_SAFE_SEARCH
 from .board_results import BoardResultsView
 from .filter_panel import FilterPanel
+from .tag_suggest import Suggester
 from .widgets import ModelPicker, NoteRow, PathRow, TaskPanel, icon_button
 
 try:
@@ -190,6 +191,8 @@ class CollectPage(Gtk.Box):
                           start_child=scroll, end_child=bottom, position=520)
         self.append(paned)
 
+        for entry in (self.query, self.negative):             # the selected board's own tag autocomplete
+            Suggester(entry, self.state.settings, self._suggest_board)
         self.source.connect("notify::selected", self._source_changed)
         self.pull.connect("notify::active", lambda *_: self._pull_changed())
         self.query.connect("entry-activated", lambda _r: self.start())
@@ -339,6 +342,10 @@ class CollectPage(Gtk.Box):
     def _pull_changed(self, *_a) -> None:
         self.board_caption_order.set_visible(self.current_key() in BOARD_KEYS and self.pull.get_active())
         self._edited()
+
+    def _suggest_board(self) -> str:
+        key = self.current_key()
+        return key if key in BOARD_KEYS and key != "ygoprodeck" else ""
 
     def _source_changed(self, *_a) -> None:
         key = self.current_key()

@@ -1,4 +1,4 @@
-"""Imageboard tag suggestions under a caption box or an entry: type, pick with ↑/↓ + Tab/Enter (or click)."""
+"""Imageboard tag suggestions under a search entry: type, pick with ↑/↓ + Tab/Enter (or click)."""
 from __future__ import annotations
 
 from gi.repository import Gdk, GLib, Gtk
@@ -36,7 +36,7 @@ class Suggester:
 
     def _current(self) -> tuple[int, int, str]:
         text, pos = self._text()
-        start = max(text.rfind(",", 0, pos), text.rfind("\n", 0, pos)) + 1
+        start = max(text.rfind(c, 0, pos) for c in ", \n\t") + 1      # board tags never contain spaces
         return start, pos, text[start:pos]
 
     def _changed(self) -> None:
@@ -119,20 +119,16 @@ class Suggester:
 
     def _accept(self, row) -> None:
         start, pos, cur = self._current()
-        neg = "-" if cur.strip().startswith("-") else ""
-        lead = " " if start and cur[:1] == " " else ""
-        new = f"{lead}{neg}{row.tag}, "
+        new = f"{cur[:1] if cur[:1] in '-~' else ''}{row.tag} "
         self._busy = True
         try:
             if self.is_text:
                 b = self.w.get_buffer()
-                s, e = b.get_iter_at_offset(start), b.get_iter_at_offset(pos)
-                b.delete(s, e)
+                b.delete(b.get_iter_at_offset(start), b.get_iter_at_offset(pos))
                 b.insert(b.get_iter_at_offset(start), new)
             else:
-                self.w.delete_text(start, pos)
-                p = start
-                self.w.insert_text(new, -1, p)
+                text = self.w.get_text()
+                self.w.set_text(text[:start] + new + text[pos:])
                 self.w.set_position(start + len(new))
         finally:
             self._busy = False

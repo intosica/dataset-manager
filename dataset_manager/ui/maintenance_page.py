@@ -39,6 +39,9 @@ class MaintenancePage(Gtk.Box):
         self.state = state
         s = state.settings
 
+        self.g_orphan = _step("Purge orphaned files", "Images without a matching .txt, and .txt files without a matching "
+                              "image, go to the Trash. Runs first, before captions are created.", False)
+
         self.g_dup = _step("Remove duplicate images", "Finds look-alike images; copies go to the Trash", False)
         self.dup_thr = _spin("Similarity (0 = exact copies only)", 0, 20, 1, s.duplicate_threshold,
                              f"Differing bits out of {HASH_BITS}; 6 is recommended")
@@ -79,7 +82,7 @@ class MaintenancePage(Gtk.Box):
         self.cap_editor.load(s.caption_spec())
 
         self.steps = steps = Adw.PreferencesGroup(title="Steps")
-        for w in (self.g_dup, self.g_resize, self.g_low, self.g_cap):
+        for w in (self.g_orphan, self.g_dup, self.g_resize, self.g_low, self.g_cap):
             steps.add(w)
 
         self.run_btn = Gtk.Button(label="Run Maintenance")
@@ -142,6 +145,7 @@ class MaintenancePage(Gtk.Box):
         s.snap_to_64, s.duplicate_threshold = self.snap.get_active(), int(self.dup_thr.get_value())
         self.state.save()
         opts = OrganizeOptions(
+            purge_orphans=self.g_orphan.get_enable_expansion(),
             remove_duplicates=self.g_dup.get_enable_expansion(), duplicate_threshold=int(self.dup_thr.get_value()),
             detect_low_quality=self.g_low.get_enable_expansion(), low_quality_strictness=self.strict.get_value() / 100,
             sort_by_orientation=self.sort.get_active(), clean_filenames=self.rename.get_active(),
@@ -157,7 +161,7 @@ class MaintenancePage(Gtk.Box):
             self.state.content_changed.emit()
             if review:
                 GLib.idle_add(self.review.scan, base, thr)
-        if opts.remove_duplicates or opts.per_image_steps():
+        if opts.purge_orphans or opts.remove_duplicates or opts.per_image_steps():
             self.panel.run(lambda ctx: organize_library(base, opts, ctx), done, with_trash=True,
                            name="Organizing " + os.path.basename(base.rstrip("/")))
         elif review:

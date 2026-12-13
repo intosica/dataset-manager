@@ -62,8 +62,10 @@ def list_collections(base: str) -> list[str]:
 def collection_dirs(base: str) -> list[tuple[str, str]]:
     """[(path, tag)] — treats `base` itself as one collection if it already looks like one."""
     names = list_collections(base)
-    loose = any(f.lower().endswith(IMAGE_EXTS) for f in os.listdir(base))
-    if loose or (names and all(n in ORIENTATION_DIRS or n.lower() in LOW_QUALITY_DIRS for n in names)):
+    # Subfolders win: loose files in the base (a stray download) must not hide the real collections.
+    # The base is one collection only when it has no subfolders, or only Landscape/Portrait/Square/low-quality ones.
+    sorted_only = all(n in ORIENTATION_DIRS or n.lower() in LOW_QUALITY_DIRS for n in names)
+    if not names or sorted_only:
         return [(base, clean_tag(os.path.basename(base.rstrip("/"))) or "collection")]
     return [(os.path.join(base, n), clean_tag(n)) for n in names]
 

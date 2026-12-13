@@ -17,14 +17,44 @@ from .duplicates import apply_removals, scan_duplicates
 from .imaging import save_image
 from .tasks import TaskContext
 from .upscaler import get_upscaler, resize_image
-from .utils import (LOW_QUALITY_DIR, LOW_QUALITY_DIRS, clean_tag, collection_dirs, iter_images, orientation,
+from .utils import (HIDDEN_DIRS, IMAGE_EXTS, LOW_QUALITY_DIR, LOW_QUALITY_DIRS, clean_tag, collection_dirs, iter_images, orientation,
                     prune_empty_dirs)
 
 log = logging.getLogger(__name__)
 
 
+def find_orphans(base: str) -> list[str]:
+    """Images with no same-name .txt, and .txt files with no same-name image (same folder), under base."""
+    out = []
+    for root, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if d not in HIDDEN_DIRS and not d.startswith(".")]
+        imgs = {os.path.splitext(f)[0] for f in files if f.lower().endswith(IMAGE_EXTS)}
+        txts = {os.path.splitext(f)[0] for f in files if f.lower().endswith(".txt")}
+        out += [os.path.join(root, f) for f in files
+                if (f.lower().endswith(IMAGE_EXTS) and os.path.splitext(f)[0] not in txts)
+                or (f.lower().endswith(".txt") and os.path.splitext(f)[0] not in imgs)]
+    return out
+
+
+def purge_orphans(base: str, ctx: TaskContext) -> int:
+    if not ctx.trash:
+        ctx.log("No Trash mechanism available (install `gio`/glib tools or trash-cli). Nothing was removed.")
+        return 0
+    n = 0
+    for f in find_orphans(base):
+        if ctx.cancelled:
+            break
+        if ctx.trash(f):
+            n += 1
+        else:
+            ctx.log(f"Could not trash {f}")
+    ctx.log(f"Moved {n} orphaned file(s) to the Trash.")
+    return n
+
+
 @dataclass
 class OrganizeOptions:
+    purge_orphans: bool = False
     remove_duplicates: bool = False
     duplicate_threshold: int = 6
     detect_low_quality: bool = False
@@ -121,7 +151,7 @@ def organize_library(base: str, o: OrganizeOptions, ctx: TaskContext) -> dict:
     if not os.path.isdir(base):
         ctx.log(f"Folder not found: {base}")
         return stats
-    if not (o.remove_duplicates or o.per_image_steps()):
+    if not (o.purge_orphans or o.remove_duplicates or o.per_image_steps()):
         ctx.log("No steps selected.")
         return stats
 
@@ -130,7 +160,11 @@ def organize_library(base: str, o: OrganizeOptions, ctx: TaskContext) -> dict:
     if o.resize and o.direction != "down" and not get_upscaler().available:
         ctx.log("Note: no AI upscale model active; enlarging uses standard resampling.")
 
-    if o.remove_duplicates:
+    if o.purge_orphans:
+        ctx.log("Step: purge orphaned files")
+        stats["orphans_trashed"] = purge_orphans(base, ctx)
+
+    if o.remove_duplicates and not ctx.cancelled:
         ctx.log("Step: remove duplicates")
         groups = scan_duplicates(base, o.duplicate_threshold, "library", ctx)
         if ctx.cancelled:

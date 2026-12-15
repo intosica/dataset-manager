@@ -220,8 +220,72 @@ def _is_florence(d: Path) -> bool:
     return "florence" in str(cfg.get("architectures", "")).lower() or "florence" in str(cfg.get("model_type", "")).lower()         or "florence" in str(cfg.get("_name_or_path", "")).lower()
 
 
+def _extra_llm_dirs(root: Path) -> list[Path]:
+    """LLM folders a ComfyUI install adds in its extra_model_paths.yaml (read without a YAML library)."""
+    try:
+        lines = (root / "extra_model_paths.yaml").read_text("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    sections: list[dict[str, list[str]]] = []
+    key = None
+    for raw in lines:
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        ind = len(line) - len(line.lstrip())
+        text = line.strip()
+        if ind == 0 and text.endswith(":"):
+            sections.append({})
+            key = None
+        elif sections and ":" in text and ind > 0 and not text.startswith("/") and (key is None or ind <= key[1]):
+            k, v = text.split(":", 1)
+            key = (k.strip(), ind)
+            sections[-1][key[0]] = [v.strip()] if v.strip() and v.strip() != "|" else []
+        elif sections and key:
+            sections[-1][key[0]].append(text)
+    out = []
+    for sec in sections:
+        base = (sec.get("base_path") or [""])[0]
+        for k, vals in sec.items():
+            if k.lower() in ("llm", "florence", "florence2"):
+                for v in vals:
+                    p = Path(os.path.expanduser(v))
+                    if not p.is_absolute():
+                        p = Path(os.path.expanduser(base)) / p if base else root / p
+                    out.append(p)
+    return out
+
+
+def _comfyui_roots(settings) -> list[Path]:
+    """ComfyUI installs: the folder set in Preferences, the folders of the model list, and the usual places."""
+    roots: list[Path] = []
+
+    def add(p: Path) -> None:
+        if (p / "main.py").is_file() and (p / "models").is_dir() and p not in roots:
+            roots.append(p)
+    explicit = paths.resolve(getattr(settings, "florence_path", ""))
+    if explicit:
+        p = Path(explicit)
+        for q in (p, p.parent, p.parent.parent):
+            add(q)
+    for d in getattr(settings, "model_dirs", []) or []:
+        p = Path(paths.resolve(d))
+        for parent in (p, *p.parents):
+            add(parent)
+    home = Path.home()
+    for base in (home / "Documents", home, Path("/opt"), Path("/usr/local")):
+        try:
+            for p in base.iterdir():
+                if p.is_dir() and p.name.lower().startswith("comfyui"):
+                    add(p)
+        except OSError:
+            pass
+    return roots
+
+
 def _comfyui_llm_dirs(settings) -> list[Path]:
-    """ComfyUI's models/LLM folders, from an explicit folder, the model folder list, or the usual install paths."""
+    """Where Florence models can live: an explicit folder, else every ComfyUI's models/LLM plus the LLM folders
+    named in its extra_model_paths.yaml (so models on other drives are reused, never downloaded twice)."""
     explicit = paths.resolve(getattr(settings, "florence_path", ""))
     if explicit:
         p = Path(explicit)
@@ -229,30 +293,24 @@ def _comfyui_llm_dirs(settings) -> list[Path]:
             return [p / "LLM"]
         if (p / "models" / "LLM").is_dir():
             return [p / "models" / "LLM"]
-        return [p]
+        if not (p / "main.py").is_file():
+            return [p]
     out: list[Path] = []
+
+    def add(p: Path) -> None:
+        if p.is_dir() and p.resolve() not in [q.resolve() for q in out]:
+            out.append(p)
+    for root in _comfyui_roots(settings):
+        add(root / "models" / "LLM")
+        for p in _extra_llm_dirs(root):
+            add(p)
     for d in getattr(settings, "model_dirs", []) or []:
         p = Path(paths.resolve(d))
         for parent in (p, *p.parents):
-            if (parent / "models" / "LLM").is_dir() and parent / "models" / "LLM" not in out:
-                out.append(parent / "models" / "LLM")
+            if (parent / "models" / "LLM").is_dir():
+                add(parent / "models" / "LLM")
                 break
-    home = Path.home()
-    for base in (home / "Documents", home, Path("/opt"), Path("/usr/local")):
-        for p in (base / "ComfyUI", base / "comfyui"):
-            llm = p / "models" / "LLM"
-            if llm.is_dir() and llm not in out:
-                out.append(llm)
-        try:
-            for p in base.iterdir():
-                llm = p / "models" / "LLM"
-                if p.is_dir() and p.name.lower().startswith("comfyui") and llm.is_dir() and llm not in out:
-                    out.append(llm)
-        except OSError:
-            pass
-    local = paths.data_dir() / "models" / "florence"
-    if local.is_dir():
-        out.append(local)
+    add(paths.data_dir() / "models" / "florence")
     return out
 
 

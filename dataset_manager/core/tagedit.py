@@ -23,12 +23,37 @@ def list_images(folder: str, recursive: bool = True) -> list[str]:
     return out
 
 
+# The break between natural language and tags: "A man in a cage. ||| 1boy, cage, ..." (sd-scripts `keep_tokens_separator`;
+# Anima-TrainFlow uses "|||"). It sits in the part list as its own element so the sides stay intact.
+SEP = "|||"
+_BREAK = re.compile(r"\s*\|{2,3}\s*")
+
+
+def is_nl(part: str) -> bool:
+    """Prose rather than a tag: a sentence of several words."""
+    return len(part.split()) >= 6
+
+
+def configure(settings) -> None:
+    global SEP
+    SEP = (getattr(settings, "caption_break_text", "") or "|||").strip() or "|||"
+
+
 def split_caption(text: str) -> tuple[list[str], bool]:
     """The caption's parts, plus whether it is prose split into paragraphs (a blank line between them).
 
     Paragraph captions keep their commas: splitting them into tags would squeeze the prose back onto one line.
     """
     text = (text or "").strip()
+    if _BREAK.search(text):
+        out: list[str] = []
+        for i, side in enumerate(_BREAK.split(text)):
+            if i:
+                out.append(SEP)
+            side = side.strip()
+            if side:
+                out += [side] if is_nl(side) and ("," not in side or side.rstrip().endswith((".", "!", "?"))) else split_tags(side)
+        return out, False
     if re.search(r"\n\s*\n", text):
         return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()], True
     return split_tags(text), False
@@ -47,7 +72,19 @@ def read_tags(image: str) -> list[str]:
 
 
 def join_caption(tags: list[str], paragraphs: bool = False) -> str:
-    return "\n\n".join(t for t in tags if t.strip()) if paragraphs else ", ".join(tags)
+    if paragraphs:
+        return "\n\n".join(t for t in tags if t.strip())
+    if SEP not in tags:
+        return ", ".join(tags)
+    sides, cur = [], []
+    for t in tags:
+        if t == SEP:
+            sides.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    sides.append(cur)
+    return f" {SEP} ".join(", ".join(x) for x in sides if x)
 
 
 def write_caption(image: str, tags: list[str], paragraphs: bool = False) -> None:
@@ -145,7 +182,43 @@ def merge(old: list[str], new: list[str], mode: str) -> list[str] | None:
     return add(new, old) if mode == "prepend" else add(old, new)
 
 
+def compose(nl: str, tags: list[str], nl_first: bool = True, brk: bool = True) -> list[str]:
+    """Natural language + tags as one part list, with the break between them when `brk`."""
+    nl = nl.strip()
+    if not nl:
+        return list(tags)
+    mid = [SEP] if brk and tags else []
+    return [nl, *mid, *tags] if nl_first else [*tags, *mid, nl]
+
+
+def merge_nl(old: list[str], nl: str, mode: str, brk: bool = True) -> list[str] | None:
+    """Add generated prose to a caption. mode: prepend | append | replace | skip. Existing prose is kept (joined)."""
+    nl = (nl or "").strip()
+    if not nl or (mode == "skip" and old):
+        return None
+    if mode == "replace":
+        return [nl]
+    first = old.index(SEP) if SEP in old else None
+    parts = [p for p in old if p != SEP]
+    prose = [p for p in parts if is_nl(p)]
+    tags = [p for p in parts if not is_nl(p)]
+    if first is not None:
+        nl_first = bool(old) and is_nl(old[0])
+    else:
+        nl_first = mode == "prepend"
+    if prose:
+        nl = f"{nl} {' '.join(prose)}" if mode == "prepend" else f"{' '.join(prose)} {nl}"
+    else:
+        nl_first = mode == "prepend"
+    return compose(nl, tags, nl_first, brk)
+
+
 if __name__ == "__main__":
+    assert split_caption("A man sits on a bench. ||| 1boy, bench") == (["A man sits on a bench.", SEP, "1boy", "bench"], False)
+    assert join_caption(["1boy", "bench", SEP, "A man sits on a bench."]) == "1boy, bench ||| A man sits on a bench."
+    assert merge_nl(["1boy", "cage"], "A man sits in a cage here.", "prepend") == ["A man sits in a cage here.", SEP, "1boy", "cage"]
+    assert merge_nl(["1boy"], "A man sits in a cage here.", "append", False) == ["1boy", "A man sits in a cage here."]
+    assert merge_nl(["A long old sentence goes here.", SEP, "1boy"], "New words appear right here.", "append")[0].endswith("New words appear right here.")
     t = ["1girl", "Solo", "long hair"]
     assert matches(t, "solo, -boy") and not matches(t, "-solo") and matches(t, "long*") and matches(t, "*hai*")
     assert matches([], ":untagged") and not matches(t, ":untagged") and matches(t, "-:untagged")

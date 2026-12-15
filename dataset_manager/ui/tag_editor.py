@@ -16,10 +16,10 @@ from .widgets import NoteRow, TaskPanel, _once, alert, desktop_trash, hint, icon
 
 THUMB = 148
 TAGGERS = [("hydra", "JTP Hydra 3.5 · e621 tags"), ("wd", "WD EVA02 Large v3 · Danbooru tags")]
-TAG_MODES = [("merge", "Add missing tags"), ("prepend", "Put new tags first"), ("replace", "Replace the caption"),
-             ("skip", "Skip images that have tags")]
-JOY_MODES = [("replace", "Replace the caption"), ("merge", "Append to the caption"),
-             ("skip", "Skip images that have captions")]
+TAG_MODES = [("merge", "Append · add after what is there"), ("prepend", "Prepend · put first"),
+             ("replace", "Replace the caption"), ("skip", "Skip images that have tags")]
+JOY_MODES = [("replace", "Replace the caption"), ("merge", "Append · add after what is there"),
+             ("prepend", "Prepend · put first"), ("skip", "Skip images that have captions")]
 _LLM_MISSING = ("No text model is ready: download one in Preferences → Models and install llama-cpp-python in "
                 "Preferences → System.")
 _pool = ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 2), thread_name_prefix="thumbs")
@@ -312,6 +312,22 @@ class TagEditor(Gtk.Box):
         g.add(box)
         return g
 
+    def _break_row(self) -> Adw.SwitchRow:
+        s = self.state.settings
+        r = Adw.SwitchRow(title="Break between text and tags",
+                          subtitle=f"Writes “text {s.caption_break_text} tags” — what Anima-TrainFlow and sd-scripts expect")
+        r.set_active(s.caption_break)
+        r.connect("notify::active", lambda w, _p: self._break_changed(w))
+        self._break_rows = getattr(self, "_break_rows", []) + [r]
+        return r
+
+    def _break_changed(self, row) -> None:
+        self.state.settings.caption_break = row.get_active()
+        for r in self._break_rows:
+            if r.get_active() != row.get_active():
+                r.set_active(row.get_active())
+        self.state.save()
+
     def _autotag_group(self) -> Gtk.Widget:
         s = self.state.settings
         g = Adw.PreferencesGroup(title="Auto-tag")
@@ -333,7 +349,7 @@ class TagEditor(Gtk.Box):
         self.tag_btn = Gtk.Button(label="Tag Images", css_classes=["suggested-action", "pill"], halign=Gtk.Align.END,
                                   margin_top=6)
         self.tag_btn.connect("clicked", lambda _b: self._autotag())
-        for w in (self.tagger, self.threshold, self.florence_task, self.tag_mode, self.tag_note):
+        for w in (self.tagger, self.threshold, self.florence_task, self.tag_mode, self._break_row(), self.tag_note):
             g.add(w)
         g.add(self.tag_btn)
         return g
@@ -383,7 +399,7 @@ class TagEditor(Gtk.Box):
         btns.append(free)
         btns.append(self.joy_btn)
         for w in (self.joy_type, self.joy_len, self.joy_name, self.joy_extras, self.joy_temp, self.joy_tokens,
-                  self.joy_mode, self.joy_prompt, self.joy_note):
+                  self.joy_mode, self._break_row(), self.joy_prompt, self.joy_note):
             g.add(w)
         g.add(btns)
         self._update_prompt()
@@ -1167,12 +1183,17 @@ class TagEditor(Gtk.Box):
             return
         key, folder = s.tagger, self.folder
         old = {f: list(self.captions.get(f, [])) for f in files}
+        nl = key.startswith("florence:") and s.florence_task in taggers.FLORENCE_NL
 
         def job(ctx):
             res = taggers.tag_files(key, s, files, ctx)
             out = {}
             for f, tags in res.items():
-                new = tagedit.merge(old[f], list(tags), mode)
+                if nl:           # Florence prose: one sentence, placed before/after the tags with the break
+                    new = tagedit.merge_nl(old[f], next(iter(tags), ""),
+                                           {"merge": "append"}.get(mode, mode), s.caption_break)
+                else:
+                    new = tagedit.merge(old[f], list(tags), mode)
                 if new is not None and new != old[f]:
                     out[f] = new
             ctx.log(f"Tagged {len(out):,} images — press Save All Tags to write them.")
@@ -1204,12 +1225,14 @@ class TagEditor(Gtk.Box):
 
         def one(f, text):                      # worker thread: stage each result as soon as it is ready
             got = [text.strip()] if prose else split_tags(text)
-            if not got:
+            if not got or not got[0]:
                 return
-            if mode == "replace":
+            if prose:
+                new = tagedit.merge_nl(old[f], got[0], {"merge": "append"}.get(mode, mode), s.caption_break)
+            elif mode == "replace":
                 new = got
             else:
-                new = old[f] + got if prose else tagedit.add(old[f], got)
+                new = tagedit.add(old[f], got, mode == "prepend")
             written[f] = new
             _once(self._caption_done, f, new)
 

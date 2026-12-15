@@ -52,6 +52,8 @@ class Settings:
     joy_temperature: float = 0.6
     joy_max_tokens: int = 512
     mcp_read_only: bool = False       # the MCP server refuses every tool that changes files or settings
+    caption_break: bool = True          # put '|||' between natural language and tags (sd-scripts keep_tokens_separator)
+    caption_break_text: str = "|||"
     mcp_roots: list = field(default_factory=list)   # extra folders the MCP server may touch (the library is always allowed)
 
     # ---- derived ----
@@ -88,6 +90,8 @@ class Settings:
                     setattr(s, k, v)
         except (OSError, ValueError):
             pass
+        from . import tagedit
+        tagedit.configure(s)
         return s
 
     def save(self) -> None:
@@ -95,3 +99,5 @@ class Settings:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(asdict(self), f, indent=2)
         os.replace(tmp, self.file())
+        from . import tagedit
+        tagedit.configure(self)

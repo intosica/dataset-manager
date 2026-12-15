@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 — 2026-12-15
+- New: **text + tags with a break.** Florence and JoyCaption prose can be put first (Prepend) or last (Append) in the
+  caption, split from the tags by a break — `A man in a cage. ||| 1boy, cage, …` (the `keep_tokens_separator` of
+  sd-scripts and Anima-TrainFlow, which use `|||`). Switch and break text: Tag Editor → Auto-tag / JoyCaption, Preferences → General.
+- Florence-2: new Short caption task; Detailed/More detailed/Short captions are written as sentences, Dense/OCR as tags.
+  Prepend / Append / Replace / Skip work for all taggers.
+- Florence models are now also found through ComfyUI's `extra_model_paths.yaml` (`LLM:` entries on other drives),
+  next to models/LLM, so nothing is downloaded twice.
+- MCP: `florence_models` tool, `auto_tag` takes `florence_task`, `joycaption` can add to an existing caption.
+
 ## 1.2.0 — 2026-12-15
 - New: MCP server (`dataset-manager-mcp`, 29 tools) so AI agents can drive the app: library overview, tag/caption search
   and batch edit, AI tagging, JoyCaption, **aesthetic scoring and culling** (aesthetic-predictor-v2.5, cached), low-quality

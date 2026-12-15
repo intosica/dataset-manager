@@ -254,23 +254,33 @@ def set_caption(path: str, caption: str) -> dict:
 
 
 @tool
-def auto_tag(target: str, mode: str = "append", tagger: str = "", threshold: float = -1.0, wait_seconds: float = 20) -> dict:
-    """Tag images with the AI tagger (hydra | wd | florence:<folder>; default = Preferences). mode: merge | append |
-    prepend | replace | skip (skip = only uncaptioned images). Runs as a job; writes captions."""
+def auto_tag(target: str, mode: str = "append", tagger: str = "", threshold: float = -1.0,
+             florence_task: str = "", wait_seconds: float = 20) -> dict:
+    """Tag images with the AI tagger (hydra | wd | florence:<folder>, see florence_models; default = Preferences).
+    mode: append | prepend | replace | skip (skip = only uncaptioned images). Florence tasks caption | detailed | more
+    write a sentence placed first (prepend) or last (append), split from the tags by the break (|||); dense | ocr give
+    tags. Runs as a job; writes captions."""
     s = _settings()
     _writable(s)
     files = _images(target, s)
     key = tagger or s.tagger
     if threshold >= 0:
         s.tag_threshold = threshold
+    if florence_task:
+        s.florence_task = florence_task
 
     def job(ctx):
         from .core import taggers, tagedit
         old = {f: tagedit.read_caption(f) for f in files}
         res = taggers.tag_files(key, s, [f for f in files if mode != "skip" or not old[f][0]], ctx)
         n = 0
+        nl = key.startswith("florence:") and s.florence_task in taggers.FLORENCE_NL
         for f, tags in res.items():
-            new = tagedit.merge(list(old[f][0]), list(tags), "merge" if mode == "append" else mode)
+            if nl:
+                new = tagedit.merge_nl(list(old[f][0]), next(iter(tags), ""), "append" if mode in ("append", "merge") else mode,
+                                       s.caption_break)
+            else:
+                new = tagedit.merge(list(old[f][0]), list(tags), "merge" if mode == "append" else mode)
             if new is not None and new != old[f][0]:
                 tagedit.write_caption(f, new, old[f][1])
                 n += 1
@@ -280,9 +290,18 @@ def auto_tag(target: str, mode: str = "append", tagger: str = "", threshold: flo
 
 
 @tool
-def joycaption(target: str, only_missing: bool = True, wait_seconds: float = 20) -> dict:
-    """Write natural-language captions with JoyCaption (type/length/extras come from Preferences). Replaces the
-    caption of each processed image. Runs as a job."""
+def florence_models() -> dict:
+    """Florence-2 models found on this computer (ComfyUI models/LLM, its extra_model_paths.yaml, HF cache). Pass
+    `florence:<path>` as auto_tag's tagger. Tasks: caption | detailed | more | dense | ocr."""
+    from .core import models, taggers
+    return {"models": [{"name": m.name, "tagger": f"florence:{m.path}"} for m in models.find_florence_models(_settings())],
+            "tasks": [k for k, _p, _l in taggers.FLORENCE_TASKS]}
+
+
+@tool
+def joycaption(target: str, only_missing: bool = True, replace: bool = False, wait_seconds: float = 20) -> dict:
+    """Write natural-language captions with JoyCaption (type/length/extras come from Preferences). With replace=False the text is added to an existing
+    caption, split from the tags by the break (|||). Runs as a job."""
     s = _settings()
     _writable(s)
     files = _images(target, s)
@@ -291,8 +310,9 @@ def joycaption(target: str, only_missing: bool = True, wait_seconds: float = 20)
         from .core import joycaption as jc, tagedit
         out = jc.caption_files(s, [f for f in files if not only_missing or not tagedit.read_caption(f)[0]], ctx, None)
         for f, text in out.items():
-            tags, para = tagedit.split_caption(text)
-            tagedit.write_caption(f, tags, para)
+            old = tagedit.read_caption(f)[0]
+            new = tagedit.merge_nl(old, text, "replace" if replace else "append" if old else "replace", s.caption_break)
+            tagedit.write_caption(f, new or old)
         jc.unload()
         return {"captioned": len(out)}
     return _run_job("joycaption", job, wait_seconds)

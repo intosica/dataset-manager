@@ -48,8 +48,17 @@ class PreferencesDialog(Adw.PreferencesDialog):
         g2 = Adw.PreferencesGroup(title="Browser", description="Used for image searches.")
         for w in (self.browser, self.profile, self.headless):
             g2.add(w)
+        g3b = Adw.PreferencesGroup(title="Captions with natural language",
+                                   description="Florence and JoyCaption text goes first or last, split from the tags by "
+                                               "this break. Anima-TrainFlow and sd-scripts use ‘|||’ "
+                                               "(keep_tokens_separator).")
+        self.break_text = Adw.EntryRow(title="Break text")
+        self.break_text.set_text(s.caption_break_text)
+        _apply_row(self.break_text, self._break_text_changed)
+        g3b.add(self.break_text)
         general = Adw.PreferencesPage(title="General", icon_name="preferences-system-symbolic")
         general.add(g1)
+        general.add(g3b)
         general.add(g2)
         for row in (self.library, self.browser, self.profile):
             _apply_row(row, self._general_changed)
@@ -107,6 +116,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.state.settings_changed.emit()
         if lib_changed:
             self.state.library_changed.emit()
+
+    def _break_text_changed(self) -> None:
+        self.state.settings.caption_break_text = self.break_text.get_text().strip() or "|||"
+        self.state.save()
 
     def _upscale_changed(self) -> None:
         s = self.state.settings

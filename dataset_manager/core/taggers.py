@@ -16,11 +16,13 @@ _lock = threading.Lock()
 _loaded: dict = {}          # {"key": ..., "path": ..., "tagger": ...}
 
 FLORENCE_TASKS = [
+    ("caption", "<CAPTION>", "Short caption"),
     ("dense", "<DENSE_REGION_CAPTION>", "Dense region captions"),
     ("detailed", "<DETAILED_CAPTION>", "Detailed caption"),
     ("more", "<MORE_DETAILED_CAPTION>", "More detailed caption"),
     ("ocr", "<OCR>", "OCR (text in the image)"),
 ]
+FLORENCE_NL = {"caption", "detailed", "more"}      # tasks whose result is a sentence, not a tag list
 FLORENCE_PROMPTS = {key: prompt for key, prompt, _label in FLORENCE_TASKS}
 FLORENCE_LABELS = {key: label for key, _prompt, label in FLORENCE_TASKS}
 

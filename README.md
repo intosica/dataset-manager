@@ -128,6 +128,10 @@ aesthetic score).
 * Drag sessions to reorder them or into folders; use the ⋮ menu to rename, duplicate or delete; ⋮ in the header sorts A–Z.
 * Sessions are stored in `sessions.json` in the config folder.
 
+### Natural language + tags (`|||`)
+
+Florence-2 (Short / Detailed / More detailed caption) and JoyCaption write sentences. In the Tag Editor choose **Prepend** (text first) or **Append** (text last); with *Break between text and tags* on, the caption becomes `A man in a cage. ||| 1boy, cage` — the separator Anima-TrainFlow and sd-scripts (`keep_tokens_separator`) expect. The break text can be changed in Preferences → General. Florence models are taken from ComfyUI's `models/LLM` and the `LLM:` folders in its `extra_model_paths.yaml`, so models already on disk are reused.
+
 ## Use it from an AI agent (MCP)
 
 Dataset Manager includes an [MCP](https://modelcontextprotocol.io) server, so an agent (Claude, Pi, Cursor, …) can do most of what the app does — above all **aesthetic scoring**: score a collection 1–10, see the distribution and the worst/best images, and cull below a threshold (to Trash or a `low_quality` folder).

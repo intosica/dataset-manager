@@ -51,6 +51,8 @@ class Settings:
     joy_name: str = ""
     joy_temperature: float = 0.6
     joy_max_tokens: int = 512
+    mcp_read_only: bool = False       # the MCP server refuses every tool that changes files or settings
+    mcp_roots: list = field(default_factory=list)   # extra folders the MCP server may touch (the library is always allowed)
 
     # ---- derived ----
     def library_path(self) -> str:

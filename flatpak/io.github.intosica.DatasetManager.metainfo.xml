@@ -12,6 +12,9 @@
   <launchable type="desktop-id">io.github.intosica.DatasetManager.desktop</launchable>
   <url type="homepage">https://github.com/intosica/dataset-manager</url>
   <releases>
+    <release version="1.2.0" date="2026-12-15">
+      <description><p>Built-in MCP server so AI agents can use the app (aesthetic scoring, tags, captions, duplicates, collecting); Preferences → MCP; Library orientation counts use real image size.</p></description>
+    </release>
     <release version="1.1.1" date="2026-12-13">
       <description><p>Fix Library showing the data folder instead of its subfolders; Maintenance can purge orphaned images/captions.</p></description>
     </release>

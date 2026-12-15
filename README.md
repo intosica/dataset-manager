@@ -128,6 +128,23 @@ aesthetic score).
 * Drag sessions to reorder them or into folders; use the ⋮ menu to rename, duplicate or delete; ⋮ in the header sorts A–Z.
 * Sessions are stored in `sessions.json` in the config folder.
 
+## Use it from an AI agent (MCP)
+
+Dataset Manager includes an [MCP](https://modelcontextprotocol.io) server, so an agent (Claude, Pi, Cursor, …) can do most of what the app does — above all **aesthetic scoring**: score a collection 1–10, see the distribution and the worst/best images, and cull below a threshold (to Trash or a `low_quality` folder).
+
+Open **Preferences → MCP** for the status, a copy-button for the client configuration, the Read-only switch and the tool list. The configuration is:
+
+```json
+{"mcpServers": {"dataset-manager": {"command": "flatpak",
+  "args": ["run", "--command=dataset-manager-mcp", "io.github.intosica.DatasetManager"]}}}
+```
+
+Without Flatpak use `"command": "python3", "args": ["-m", "dataset_manager.mcp_server"]` from the repository (needs `pip install "mcp<2"`).
+
+Tools: `app_info`, `library_overview`, `list_images`, `image_info`, `get_captions`, `search_by_tags`, `tag_stats`, `edit_tags`, `set_caption`, `auto_tag`, `joycaption`, `rewrite_caption`, `aesthetic_score`, `aesthetic_cull`, `detect_low_quality`, `find_duplicates`, `remove_duplicates`, `find_orphans`, `purge_orphans`, `trash_images`, `organize_collection`, `upscale_collection`, `list_sources`, `collect_images`, `list_sessions`, `get_settings`, `update_settings`, `job_status`, `job_cancel`.
+
+Safety: agents can only touch the library and folders you add under Preferences → MCP; Read-only blocks every change; bulk changes need `confirm=true`; deleting goes to the Trash. Long work runs as one background job (`job_status` / `job_cancel`).
+
 ## Collecting
 
 * **Search filters** follow the selected engine (size, colour, type, layout, people, date, license, …). Unlike on the

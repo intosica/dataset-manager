@@ -135,6 +135,8 @@ class MainWindow(Adw.ApplicationWindow):
                                 version=__version__, developer_name="intosica",
                                 comments="Collect, organize, caption and de-duplicate image datasets.",
                                 website="https://github.com/intosica/dataset-manager")
+        about.set_comments(about.get_comments() + "\n\nAI agents: an MCP server is built in — see Preferences → MCP "
+                           "for the client configuration.")
         about.present(self)
 
     def _close_request(self, _w) -> bool:

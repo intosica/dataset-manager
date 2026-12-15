@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from gi.repository import Adw, Gio, GLib, Gtk
+import json
+import os
+import sys
+
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from ..core import capabilities, models, paths, pkgs
 from ..core.browser import find_browser
@@ -88,7 +92,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             sysp.add(g)
         sysp.add(self._locations)
 
-        for p in (general, up, cap, self._models_page(), sysp):
+        for p in (general, up, cap, self._models_page(), self._mcp_page(), sysp):
             self.add(p)
 
     # ---- apply ----
@@ -242,6 +246,67 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self._fill_features()
             self._fill_models()
         JobDialog(f"Install {f['pip'][0]}", pkgs.describe_target(s), job, done).present(self)
+
+    # ---- MCP ----
+    def _mcp_page(self) -> Adw.PreferencesPage:
+        from .. import mcp_server
+        s = self.state.settings
+        page = Adw.PreferencesPage(title="MCP", icon_name="network-server-symbolic", name="mcp")
+        flat = os.path.exists("/.flatpak-info")
+        cmd = ["flatpak", "run", "--command=dataset-manager-mcp", "io.github.intosica.DatasetManager"] if flat \
+            else [sys.executable, "-m", "dataset_manager.mcp_server"]
+        cfg = json.dumps({"mcpServers": {"dataset-manager": {"command": cmd[0], "args": cmd[1:]}}}, indent=2)
+        ok = mcp_server.mcp is not None
+        g = Adw.PreferencesGroup(
+            title="Let an AI agent use Dataset Manager",
+            description="MCP (Model Context Protocol) lets agents such as Claude, Pi or Cursor browse the library, edit "
+                        "tags and captions, score images for aesthetics, find duplicates and collect images. The agent "
+                        "starts its own copy of the app's tool server — nothing listens on the network.")
+        st = Adw.ActionRow(title="Status", subtitle="Ready — the “mcp” package is installed." if ok else
+                           "The “mcp” package is missing. Install it with: pip install \"mcp&lt;2\"")
+        g.add(st)
+        page.add(g)
+
+        cg = Adw.PreferencesGroup(title="Client configuration",
+                                  description="Paste this into your agent's MCP settings (for example "
+                                              "mcpServers in its JSON config).")
+        row = Adw.ActionRow(title="Copy configuration", subtitle=" ".join(cmd))
+        row.set_subtitle_selectable(True)
+        btn = icon_button("edit-copy-symbolic", "Copy JSON")
+        btn.connect("clicked", lambda _b: Gdk.Display.get_default().get_clipboard().set(cfg))
+        row.add_suffix(btn)
+        cg.add(row)
+        view = Gtk.Label(label=cfg, selectable=True, xalign=0, wrap=True)
+        view.add_css_class("monospace")
+        view.set_margin_top(6)
+        cg.add(view)
+        page.add(cg)
+
+        sg = Adw.PreferencesGroup(title="Safety")
+        ro = Adw.SwitchRow(title="Read-only", subtitle="Agents can look and score, but not change, move or delete anything")
+        ro.set_active(s.mcp_read_only)
+        ro.connect("notify::active", lambda r, _p: self._mcp_changed(read_only=r.get_active()))
+        sg.add(ro)
+        self.mcp_roots = Adw.EntryRow(title="Extra folders agents may use (colon-separated; the library is always allowed)")
+        self.mcp_roots.set_text(":".join(s.mcp_roots))
+        _apply_row(self.mcp_roots, lambda: self._mcp_changed(roots=self.mcp_roots.get_text()))
+        sg.add(self.mcp_roots)
+        sg.add(hint("Deleting always goes to the Trash. Bulk changes need the agent to pass confirm=true."))
+        page.add(sg)
+
+        tg = Adw.PreferencesGroup(title=f"Tools ({len(mcp_server.TOOL_NAMES)})",
+                                  description="Tell the agent to start with app_info and library_overview.")
+        tg.add(Gtk.Label(label=", ".join(mcp_server.TOOL_NAMES), wrap=True, xalign=0, selectable=True))
+        page.add(tg)
+        return page
+
+    def _mcp_changed(self, read_only=None, roots=None) -> None:
+        s = self.state.settings
+        if read_only is not None:
+            s.mcp_read_only = read_only
+        if roots is not None:
+            s.mcp_roots = [r for r in (x.strip() for x in roots.split(":")) if r]
+        self.state.save()
 
     # ---- models ----
     def _models_page(self) -> Adw.PreferencesPage:

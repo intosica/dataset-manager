@@ -12,3 +12,6 @@ beautifulsoup4
 # torch
 # spandrel
 # transformers
+
+# MCP server for AI agents (v2 removed the FastMCP API used here)
+mcp>=1.2,<2

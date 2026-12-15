@@ -44,6 +44,7 @@ modules:
       # /app is read-only at run time: without bytecode compiled here, Python recompiles every module on each launch
       - python3 -m compileall -q -j 0 /app/lib/dataset-manager
       - install -Dm755 dataset-manager.sh /app/bin/dataset-manager
+      - install -Dm755 dataset-manager-mcp.sh /app/bin/dataset-manager-mcp
       - install -Dm644 dataset_manager/resources/dataset-manager.svg /app/share/icons/hicolor/scalable/apps/io.github.intosica.DatasetManager.svg
       - install -Dm644 io.github.intosica.DatasetManager.desktop -t /app/share/applications
       - install -Dm644 io.github.intosica.DatasetManager.metainfo.xml -t /app/share/metainfo
@@ -53,6 +54,8 @@ modules:
         dest: dataset_manager
       - type: file
         path: dataset-manager.sh
+      - type: file
+        path: dataset-manager-mcp.sh
       - type: file
         path: io.github.intosica.DatasetManager.desktop
       - type: file

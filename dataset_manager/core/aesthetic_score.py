@@ -79,3 +79,52 @@ class AestheticFilter:
         if self.ctx is not None and self._scored % 20 == 1:
             self._log(f"Aesthetic: {value:.2f} (keep ≥ {self.spec.threshold:g})")
         return value >= self.spec.threshold
+
+
+def score_files(files: list[str], ctx=None, use_cache: bool = True) -> dict[str, float]:
+    """{path: score} for every readable image. Scores are cached by (path, size, mtime) in the shared sqlite cache,
+    so re-scoring an unchanged library is instant. Raises RuntimeError when the model cannot be loaded."""
+    import os
+    from PIL import Image, ImageOps
+    from .duplicates import open_cache
+
+    db, out, todo = open_cache(), {}, []
+    with db.lock:
+        db.conn.execute("CREATE TABLE IF NOT EXISTS ascore (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, score REAL)")
+        for f in files:
+            try:
+                st = os.stat(f)
+            except OSError:
+                continue
+            row = db.conn.execute("SELECT score FROM ascore WHERE path=? AND size=? AND mtime_ns=?",
+                                  (f, st.st_size, st.st_mtime_ns)).fetchone() if use_cache else None
+            if row:
+                out[f] = row[0]
+            else:
+                todo.append((f, st.st_size, st.st_mtime_ns))
+    if todo:
+        flt = AestheticFilter(AestheticSpec(True), ctx)
+        if not flt._load():
+            raise RuntimeError("The aesthetic model could not be loaded (needs torch + aesthetic-predictor-v2-5; "
+                               "Preferences → System → Install, or the first run downloads ~1.6 GB).")
+        new = []
+        for i, (f, size, mtime) in enumerate(todo):
+            if ctx is not None:
+                if ctx.cancelled:
+                    break
+                ctx.progress(i, len(todo), f"Scoring {i + 1} / {len(todo)}")
+            try:
+                with Image.open(f) as im:
+                    img = ImageOps.exif_transpose(im).convert("RGB")
+                img.thumbnail((1024, 1024))                 # the model resizes to 384 px anyway
+                out[f] = flt.score(img)
+                new.append((f, size, mtime, out[f]))
+            except Exception as exc:
+                if ctx is not None:
+                    ctx.log(f"  {os.path.basename(f)}: {exc}")
+        with db.lock:
+            db.conn.executemany("INSERT OR REPLACE INTO ascore VALUES (?,?,?,?)", new)
+            db.conn.commit()
+        if ctx is not None:
+            ctx.progress(len(todo), len(todo), "")
+    return out
